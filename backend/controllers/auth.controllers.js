@@ -1,6 +1,6 @@
 import User from '../models/user.model.js';
 import jwt from 'jsonwebtoken';
-import { redis } from '../lib/redis.js';
+import { safeRedisGet, safeRedisSet, safeRedisDel, isRedisAvailable } from '../lib/redis.js';
 
 const generateToken = (userId) => {
     const accessToken = jwt.sign({ userId }, process.env.JWT_ACCESS_TOKEN, {
@@ -13,8 +13,10 @@ const generateToken = (userId) => {
     return { accessToken, refreshToken };
 };
 
+const refreshTokenKey = (userId) => `refreshToken:${userId}`;
+
 const storeRefreshToken = async (userId, refreshToken) => {
-    await redis.set(`refreshToken:${userId}`, refreshToken, 'EX', 7 * 24 * 60 * 60); // 7 days
+    await safeRedisSet(refreshTokenKey(userId), refreshToken, 7 * 24 * 60 * 60); // 7 days
 };
 
 const setCookies = (res, accessToken, refreshToken) => {
@@ -94,8 +96,12 @@ export const logout = async (req, res) => {
         const refreshToken = req.cookies.refreshToken;
 
         if (refreshToken) {
-            const decoded = jwt.verify(refreshToken, process.env.JWT_REFRESH_TOKEN);
-            await redis.del(`refreshToken:${decoded.userId}`);
+            try {
+                const decoded = jwt.verify(refreshToken, process.env.JWT_REFRESH_TOKEN);
+                await safeRedisDel(refreshTokenKey(decoded.userId));
+            } catch (error) {
+                // token expired or invalid, just clear the cookies
+            }
         }
 
         res.clearCookie('accessToken');
@@ -116,13 +122,15 @@ export const refreshToken = async (req, res) => {
 		}
 
 		const decoded = jwt.verify(refreshToken, process.env.JWT_REFRESH_TOKEN);
-		const storedToken = await redis.get(`refresh_token:${decoded.userId}`);
 
-		if (storedToken !== refreshToken) {
-			return res.status(401).json({ message: "Invalid refresh token" });
+		// if redis is down we can only check the signature
+		if (isRedisAvailable()) {
+			const storedToken = await safeRedisGet(refreshTokenKey(decoded.userId));
+			if (storedToken !== refreshToken) {
+				return res.status(401).json({ message: "Invalid refresh token" });
+			}
 		}
 
-        
 		const accessToken = jwt.sign({ userId: decoded.userId }, process.env.JWT_ACCESS_TOKEN, { expiresIn: "15m" });
 
 		res.cookie("accessToken", accessToken, {
@@ -134,8 +142,13 @@ export const refreshToken = async (req, res) => {
 
 		res.json({ message: "Token refreshed successfully" });
 	} catch (error) {
+		if (error.name === "TokenExpiredError" || error.name === "JsonWebTokenError") {
+			res.clearCookie("accessToken");
+			res.clearCookie("refreshToken");
+			return res.status(401).json({ message: "Invalid or expired refresh token" });
+		}
 		console.log("Error in refreshToken controller", error.message);
-		res.status(500).json({ message: "Server error", error: error.message });
+		res.status(500).json({ message: "Server error" });
 	}
 };
 

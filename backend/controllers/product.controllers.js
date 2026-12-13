@@ -1,4 +1,4 @@
-import { redis } from "../lib/redis.js";
+import { safeRedisGet, safeRedisSet, safeRedisDel } from "../lib/redis.js";
 import cloudinary from "../lib/cloudinary.js";
 import Product from "../models/product.model.js";
 
@@ -14,7 +14,7 @@ export const getAllProducts = async (req, res) => {
 
 export const getFeaturedProducts = async (req, res) => {
 	try {
-		let featuredProducts = await redis.get("featured_products");
+		let featuredProducts = await safeRedisGet("featured_products");
 		if (featuredProducts) {
 			return res.json(JSON.parse(featuredProducts));
 		}
@@ -30,7 +30,7 @@ export const getFeaturedProducts = async (req, res) => {
 
 		// store in redis for future quick access
 
-		await redis.set("featured_products", JSON.stringify(featuredProducts));
+		await safeRedisSet("featured_products", JSON.stringify(featuredProducts), 3600);
 
 		res.json(featuredProducts);
 	} catch (error) {
@@ -84,7 +84,7 @@ export const deleteProduct = async (req, res) => {
 
 		await Product.findByIdAndDelete(req.params.id);
 		// Clear the Redis cache after deleting the product
-		await redis.del("featured_products");
+		await safeRedisDel("featured_products");
 
 		res.json({ message: "Product deleted successfully" });
 	} catch (error) {
@@ -150,7 +150,7 @@ async function updateFeaturedProductsCache() {
 		// The lean() method  is used to return plain JavaScript objects instead of full Mongoose documents. This can significantly improve performance
 
 		const featuredProducts = await Product.find({ isFeatured: true }).lean();
-		await redis.set("featured_products", JSON.stringify(featuredProducts));
+		await safeRedisSet("featured_products", JSON.stringify(featuredProducts), 3600);
 	} catch (error) {
 		console.log("error in update cache function");
 	}

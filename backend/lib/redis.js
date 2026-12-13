@@ -3,28 +3,49 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
-// Create Redis connection with error handling
-let redis;
+// redis is only used for cache + refresh tokens, the app should work without it
+let redis = null;
+let ready = false;
+let errorLogged = false;
 
-try {
+if (!process.env.UPSTASH_REDIS_URL) {
+  console.warn('⚠️ UPSTASH_REDIS_URL is not set, running without cache');
+} else {
   redis = new Redis(process.env.UPSTASH_REDIS_URL, {
-    maxRetriesPerRequest: 3,
-    retryDelayOnFailover: 100,
-    enableReadyCheck: false,
-    maxLoadingTimeout: 1000,
+    lazyConnect: true,
+    enableOfflineQueue: false,
+    maxRetriesPerRequest: 2,
+    connectTimeout: 10000,
+    retryStrategy: (times) => Math.min(times * 500, 5000),
   });
 
-  // Test connection
-  await redis.ping();
-  console.log('✅ Redis connected successfully');
-} catch (error) {
-  console.warn('⚠️ Redis connection failed, running without cache:', error.message);
-  redis = null;
+  // without this listener a redis error crashes the whole app
+  redis.on('error', (error) => {
+    ready = false;
+    if (!errorLogged) {
+      console.warn('⚠️ Redis connection failed, running without cache:', error.message);
+      errorLogged = true;
+    }
+  });
+
+  redis.on('ready', () => {
+    ready = true;
+    errorLogged = false;
+    console.log('✅ Redis connected successfully');
+  });
+
+  redis.on('end', () => {
+    ready = false;
+  });
+
+  redis.connect().catch(() => {});
 }
+
+export const isRedisAvailable = () => Boolean(redis) && ready;
 
 // Helper functions for safe Redis operations
 export const safeRedisGet = async (key) => {
-  if (!redis) return null;
+  if (!isRedisAvailable()) return null;
   try {
     return await redis.get(key);
   } catch (error) {
@@ -34,7 +55,7 @@ export const safeRedisGet = async (key) => {
 };
 
 export const safeRedisSet = async (key, value, expiration = 3600) => {
-  if (!redis) return false;
+  if (!isRedisAvailable()) return false;
   try {
     await redis.set(key, value, 'EX', expiration);
     return true;
@@ -45,7 +66,7 @@ export const safeRedisSet = async (key, value, expiration = 3600) => {
 };
 
 export const safeRedisDel = async (key) => {
-  if (!redis) return false;
+  if (!isRedisAvailable()) return false;
   try {
     await redis.del(key);
     return true;
@@ -56,4 +77,3 @@ export const safeRedisDel = async (key) => {
 };
 
 export { redis };
-

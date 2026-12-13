@@ -71,30 +71,20 @@ Toyzer Store is an e-commerce website specializing in toys and related products.
 
 4.  **Configure environment variables:**
 
-    *   Create a `.env` file in both the `frontend` and `backend` directories.
-    *   Add the following environment variables to the `.env` files:
-
-        **Backend (.env):**
+    *   Copy `.env.example` to `.env` in the root folder and fill in your values:
 
         ```
         PORT=5000
+        NODE_ENV=development
+        CLIENT_URL=http://localhost:5173
         MONGO_URI=<your_mongodb_connection_string>
-        JWT_SECRET=<your_jwt_secret>
+        UPSTASH_REDIS_URL=<your_redis_url>
+        JWT_ACCESS_TOKEN=<your_access_token_secret>
+        JWT_REFRESH_TOKEN=<your_refresh_token_secret>
         CLOUDINARY_CLOUD_NAME=<your_cloudinary_cloud_name>
         CLOUDINARY_API_KEY=<your_cloudinary_api_key>
         CLOUDINARY_API_SECRET=<your_cloudinary_api_secret>
         STRIPE_SECRET_KEY=<your_stripe_secret_key>
-        STRIPE_PUBLISHABLE_KEY=<your_stripe_publishable_key>
-        REDIS_HOST=<your_redis_host>
-        REDIS_PORT=<your_redis_port>
-        REDIS_PASSWORD=<your_redis_password>
-        ```
-
-        **Frontend (.env):**
-
-        ```
-        REACT_APP_API_URL=http://localhost:5000
-        STRIPE_PUBLISHABLE_KEY=<your_stripe_publishable_key>
         ```
 
 5.  **Start the backend server:**
